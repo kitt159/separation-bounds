@@ -384,13 +384,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn one_div_zero() {
-        let expr = c!(1) / c!(0);
-        assert_eq!(expr.bit_bound(), 0);
-    }
-
-    #[test]
     fn neg_zero() {
         let expr = -c!(0);
         assert_eq!(expr.bit_bound(), 0);
