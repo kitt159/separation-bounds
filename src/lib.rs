@@ -1,4 +1,6 @@
+use internment::ArcIntern;
 use std::{
+    hash::Hash,
     num::NonZero,
     ops::{Add, Div, Mul, Neg, Sub},
 };
@@ -9,23 +11,40 @@ macro_rules! c {
     };
 }
 
+#[derive(PartialEq, Eq, Hash)]
 enum Expr {
     Zero,
-    Bounded(Bounds),
+    NonZero(NonZero<i32>),
+    Add(ArcIntern<Expr>, ArcIntern<Expr>),
+    Mul(ArcIntern<Expr>, ArcIntern<Expr>),
+    Div(ArcIntern<Expr>, ArcIntern<Expr>),
+    Sqrt(ArcIntern<Expr>),
 }
 
 impl Expr {
     fn from_const(c: i32) -> Self {
         match NonZero::new(c) {
             None => Self::Zero,
-            Some(nz) => Self::Bounded(Bounds::from_nonzero(nz)),
+            Some(nz) => Self::NonZero(nz),
         }
     }
 
     fn bit_bound(&self) -> u32 {
         match self {
             Self::Zero => 0,
-            Self::Bounded(b) => b.bit_bound(),
+            other => other.get_bounds().bit_bound(),
+        }
+    }
+
+    fn get_bounds(&self) -> Bounds {
+        // FIXME: long expressions will overflow the stack
+        match self {
+            Self::Zero => panic!("bounds are not defined for 0"),
+            Self::NonZero(nz) => Bounds::from_nonzero(*nz),
+            Self::Add(left, right) => left.get_bounds() + right.get_bounds(),
+            Self::Mul(left, right) => left.get_bounds() * right.get_bounds(),
+            Self::Div(left, right) => left.get_bounds() / right.get_bounds(),
+            Self::Sqrt(expr) => expr.get_bounds().sqrt(),
         }
     }
 }
@@ -44,7 +63,7 @@ impl Add for Expr {
     fn add(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
             (Self::Zero, expr) | (expr, Self::Zero) => expr,
-            (Self::Bounded(l), Self::Bounded(r)) => Self::Bounded(l + r),
+            (l, r) => Self::Add(ArcIntern::new(l), ArcIntern::new(r)),
         }
     }
 }
@@ -63,7 +82,7 @@ impl Mul for Expr {
     fn mul(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
             (Self::Zero, _) | (_, Self::Zero) => Self::Zero,
-            (Self::Bounded(l), Self::Bounded(r)) => Self::Bounded(l * r),
+            (l, r) => Self::Mul(ArcIntern::new(l), ArcIntern::new(r)),
         }
     }
 }
@@ -75,18 +94,18 @@ impl Div for Expr {
         // BUG: rhs may be zero even for bounded variant
         match (self, rhs) {
             (_, Self::Zero) => panic!("attempt to divide by zero"),
-            (Self::Zero, Self::Bounded(_)) => Self::Zero,
-            (Self::Bounded(l), Self::Bounded(r)) => Self::Bounded(l / r),
+            (Self::Zero, _) => Self::Zero,
+            (l, r) => Self::Div(ArcIntern::new(l), ArcIntern::new(r)),
         }
     }
 }
 
 impl Expr {
-    fn sqrt(&self) -> Self {
+    fn sqrt(self) -> Self {
         // BUG: self may be less than zero
         match self {
             Self::Zero => Self::Zero,
-            Self::Bounded(b) => Self::Bounded(b.sqrt()),
+            expr => Self::Sqrt(ArcIntern::new(expr)),
         }
     }
 }

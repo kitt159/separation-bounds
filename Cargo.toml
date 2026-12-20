@@ -13,3 +13,4 @@ license = "MIT OR Apache-2.0"
 exclude = [".github", ".gitignore", "release.toml"]
 
 [dependencies]
+internment = { version = "0.8.6", default-features = false, features = ["arc"] }
