@@ -11,7 +11,7 @@ macro_rules! c {
     };
 }
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Expr {
     Zero,
     NonZero(NonZero<i32>),
@@ -106,6 +106,34 @@ impl Expr {
         match self {
             Self::Zero => Self::Zero,
             expr => Self::Sqrt(ArcIntern::new(expr)),
+        }
+    }
+}
+
+impl Expr {
+    fn children(&self) -> impl Iterator<Item = &ArcIntern<Expr>> {
+        let (l, r) = match self {
+            Expr::Zero | Expr::NonZero(_) => (None, None),
+            Expr::Sqrt(e) => (Some(e), None),
+            Expr::Add(l, r) | Expr::Mul(l, r) | Expr::Div(l, r) => (Some(l), Some(r)),
+        };
+        l.into_iter().chain(r)
+    }
+}
+
+impl Drop for Expr {
+    fn drop(&mut self) {
+        let will_survive =
+            |c: &ArcIntern<Expr>| c.refcount() > self.children().filter(|&e| c == e).count();
+        if self.children().all(will_survive) {
+            return;
+        }
+        let mut open: Vec<_> = self.children().cloned().collect();
+        *self = Expr::Zero;
+        while let Some(expr) = open.pop() {
+            if expr.refcount() == 1 {
+                open.extend(expr.children().cloned());
+            }
         }
     }
 }
@@ -393,5 +421,40 @@ mod tests {
     fn neg_expr() {
         let expr = -(c!(1) / c!(2)).sqrt();
         assert_eq!(expr.bit_bound(), 1);
+    }
+
+    fn run_with_small_stack<F: FnOnce(usize) + Send + 'static>(f: F) {
+        use std::time::Duration;
+        const TIME_LIMIT: Duration = Duration::from_secs(5);
+        const MAX_STACK_SIZE: usize = 32 * 1024;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::Builder::new()
+            .name(String::from("small_stack_thread"))
+            .stack_size(MAX_STACK_SIZE)
+            .spawn(move || {
+                assert!(stacker::remaining_stack().unwrap() <= MAX_STACK_SIZE);
+                f(MAX_STACK_SIZE);
+                tx.send(()).unwrap();
+            })
+            .unwrap();
+        rx.recv_timeout(TIME_LIMIT).unwrap();
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn iterative_drop() {
+        run_with_small_stack(|stack_size| {
+            drop(
+                (0..stack_size)
+                    .map(|_| c!(1))
+                    .fold(c!(0), |acc, expr| acc + expr),
+            );
+        });
+        run_with_small_stack(|stack_size| {
+            drop((0..stack_size).fold(c!(2), |acc, _| acc.sqrt()));
+        });
+        run_with_small_stack(|stack_size| {
+            drop((0..stack_size).fold(c!(1), |acc, _| acc.clone() + acc));
+        });
     }
 }
