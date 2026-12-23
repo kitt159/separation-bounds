@@ -13,8 +13,81 @@ trait Sqrt {
 
 macro_rules! c {
     ($x:expr) => {
-        ExprNode::from_const($x)
+        Expr::from_const($x)
     };
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+struct Expr(ExprHandle);
+
+impl Expr {
+    fn from_const(c: i32) -> Self {
+        Self(ExprHandle::new(ExprNode::from_const(c)))
+    }
+
+    fn bit_bound(&self) -> u32 {
+        self.0.bit_bound()
+    }
+}
+
+impl Neg for Expr {
+    type Output = Self;
+
+    fn neg(self) -> Self::Output {
+        Self(ExprHandle::new(ExprNode::neg((*self.0).clone())))
+    }
+}
+
+impl Add for Expr {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        Self(ExprHandle::new(ExprNode::add(
+            (*self.0).clone(),
+            (*rhs.0).clone(),
+        )))
+    }
+}
+
+impl Sub for Expr {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        Self(ExprHandle::new(ExprNode::sub(
+            (*self.0).clone(),
+            (*rhs.0).clone(),
+        )))
+    }
+}
+
+impl Mul for Expr {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self::Output {
+        Self(ExprHandle::new(ExprNode::mul(
+            (*self.0).clone(),
+            (*rhs.0).clone(),
+        )))
+    }
+}
+
+impl Div for Expr {
+    type Output = Self;
+
+    fn div(self, rhs: Self) -> Self::Output {
+        Self(ExprHandle::new(ExprNode::div(
+            (*self.0).clone(),
+            (*rhs.0).clone(),
+        )))
+    }
+}
+
+impl Sqrt for Expr {
+    type Output = Self;
+
+    fn sqrt(self) -> Self {
+        Self(ExprHandle::new(ExprNode::sqrt((*self.0).clone())))
+    }
 }
 
 type ExprHandle = ArcIntern<ExprNode>;
