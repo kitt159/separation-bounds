@@ -11,8 +11,9 @@ macro_rules! c {
     };
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 enum Expr {
+    #[default]
     Zero,
     NonZero(NonZero<i32>),
     Add(ArcIntern<Expr>, ArcIntern<Expr>),
@@ -138,6 +139,7 @@ impl Drop for Expr {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 struct Bounds {
     u: f64,
     l: f64,
