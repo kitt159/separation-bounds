@@ -11,15 +11,17 @@ macro_rules! c {
     };
 }
 
+type ExprHandle = ArcIntern<ExprNode>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 enum ExprNode {
     #[default]
     Zero,
     NonZero(NonZero<i32>),
-    Add(ArcIntern<ExprNode>, ArcIntern<ExprNode>),
-    Mul(ArcIntern<ExprNode>, ArcIntern<ExprNode>),
-    Div(ArcIntern<ExprNode>, ArcIntern<ExprNode>),
-    Sqrt(ArcIntern<ExprNode>),
+    Add(ExprHandle, ExprHandle),
+    Mul(ExprHandle, ExprHandle),
+    Div(ExprHandle, ExprHandle),
+    Sqrt(ExprHandle),
 }
 
 impl ExprNode {
@@ -64,7 +66,7 @@ impl Add for ExprNode {
     fn add(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
             (Self::Zero, expr) | (expr, Self::Zero) => expr,
-            (l, r) => Self::Add(ArcIntern::new(l), ArcIntern::new(r)),
+            (l, r) => Self::Add(ExprHandle::new(l), ExprHandle::new(r)),
         }
     }
 }
@@ -83,7 +85,7 @@ impl Mul for ExprNode {
     fn mul(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
             (Self::Zero, _) | (_, Self::Zero) => Self::Zero,
-            (l, r) => Self::Mul(ArcIntern::new(l), ArcIntern::new(r)),
+            (l, r) => Self::Mul(ExprHandle::new(l), ExprHandle::new(r)),
         }
     }
 }
@@ -96,7 +98,7 @@ impl Div for ExprNode {
         match (self, rhs) {
             (_, Self::Zero) => panic!("attempt to divide by zero"),
             (Self::Zero, _) => Self::Zero,
-            (l, r) => Self::Div(ArcIntern::new(l), ArcIntern::new(r)),
+            (l, r) => Self::Div(ExprHandle::new(l), ExprHandle::new(r)),
         }
     }
 }
@@ -106,13 +108,13 @@ impl ExprNode {
         // BUG: self may be less than zero
         match self {
             Self::Zero => Self::Zero,
-            expr => Self::Sqrt(ArcIntern::new(expr)),
+            expr => Self::Sqrt(ExprHandle::new(expr)),
         }
     }
 }
 
 impl ExprNode {
-    fn children(&self) -> impl Iterator<Item = &ArcIntern<ExprNode>> {
+    fn children(&self) -> impl Iterator<Item = &ExprHandle> {
         let (l, r) = match self {
             ExprNode::Zero | ExprNode::NonZero(_) => (None, None),
             ExprNode::Sqrt(e) => (Some(e), None),
@@ -125,7 +127,7 @@ impl ExprNode {
 impl Drop for ExprNode {
     fn drop(&mut self) {
         let will_survive =
-            |c: &ArcIntern<ExprNode>| c.refcount() > self.children().filter(|&e| c == e).count();
+            |c: &ExprHandle| c.refcount() > self.children().filter(|&e| c == e).count();
         if self.children().all(will_survive) {
             return;
         }
