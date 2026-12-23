@@ -5,6 +5,12 @@ use std::{
     ops::{Add, Div, Mul, Neg, Sub},
 };
 
+trait Sqrt {
+    type Output;
+
+    fn sqrt(self) -> Self::Output;
+}
+
 macro_rules! c {
     ($x:expr) => {
         ExprNode::from_const($x)
@@ -103,7 +109,9 @@ impl Div for ExprNode {
     }
 }
 
-impl ExprNode {
+impl Sqrt for ExprNode {
+    type Output = Self;
+
     fn sqrt(self) -> Self {
         // BUG: self may be less than zero
         match self {
@@ -200,8 +208,10 @@ impl Div for Bounds {
     }
 }
 
-impl Bounds {
-    fn sqrt(&self) -> Self {
+impl Sqrt for Bounds {
+    type Output = Self;
+
+    fn sqrt(self) -> Self {
         let a = (self.u + self.l) / 2.0;
         let (u, l) = if self.u >= self.l {
             (a, self.l)
