@@ -7,22 +7,22 @@ use std::{
 
 macro_rules! c {
     ($x:expr) => {
-        Expr::from_const($x)
+        ExprNode::from_const($x)
     };
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-enum Expr {
+enum ExprNode {
     #[default]
     Zero,
     NonZero(NonZero<i32>),
-    Add(ArcIntern<Expr>, ArcIntern<Expr>),
-    Mul(ArcIntern<Expr>, ArcIntern<Expr>),
-    Div(ArcIntern<Expr>, ArcIntern<Expr>),
-    Sqrt(ArcIntern<Expr>),
+    Add(ArcIntern<ExprNode>, ArcIntern<ExprNode>),
+    Mul(ArcIntern<ExprNode>, ArcIntern<ExprNode>),
+    Div(ArcIntern<ExprNode>, ArcIntern<ExprNode>),
+    Sqrt(ArcIntern<ExprNode>),
 }
 
-impl Expr {
+impl ExprNode {
     fn from_const(c: i32) -> Self {
         match NonZero::new(c) {
             None => Self::Zero,
@@ -50,7 +50,7 @@ impl Expr {
     }
 }
 
-impl Neg for Expr {
+impl Neg for ExprNode {
     type Output = Self;
 
     fn neg(self) -> Self::Output {
@@ -58,7 +58,7 @@ impl Neg for Expr {
     }
 }
 
-impl Add for Expr {
+impl Add for ExprNode {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self::Output {
@@ -69,7 +69,7 @@ impl Add for Expr {
     }
 }
 
-impl Sub for Expr {
+impl Sub for ExprNode {
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self::Output {
@@ -77,7 +77,7 @@ impl Sub for Expr {
     }
 }
 
-impl Mul for Expr {
+impl Mul for ExprNode {
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self::Output {
@@ -88,7 +88,7 @@ impl Mul for Expr {
     }
 }
 
-impl Div for Expr {
+impl Div for ExprNode {
     type Output = Self;
 
     fn div(self, rhs: Self) -> Self::Output {
@@ -101,7 +101,7 @@ impl Div for Expr {
     }
 }
 
-impl Expr {
+impl ExprNode {
     fn sqrt(self) -> Self {
         // BUG: self may be less than zero
         match self {
@@ -111,26 +111,26 @@ impl Expr {
     }
 }
 
-impl Expr {
-    fn children(&self) -> impl Iterator<Item = &ArcIntern<Expr>> {
+impl ExprNode {
+    fn children(&self) -> impl Iterator<Item = &ArcIntern<ExprNode>> {
         let (l, r) = match self {
-            Expr::Zero | Expr::NonZero(_) => (None, None),
-            Expr::Sqrt(e) => (Some(e), None),
-            Expr::Add(l, r) | Expr::Mul(l, r) | Expr::Div(l, r) => (Some(l), Some(r)),
+            ExprNode::Zero | ExprNode::NonZero(_) => (None, None),
+            ExprNode::Sqrt(e) => (Some(e), None),
+            ExprNode::Add(l, r) | ExprNode::Mul(l, r) | ExprNode::Div(l, r) => (Some(l), Some(r)),
         };
         l.into_iter().chain(r)
     }
 }
 
-impl Drop for Expr {
+impl Drop for ExprNode {
     fn drop(&mut self) {
         let will_survive =
-            |c: &ArcIntern<Expr>| c.refcount() > self.children().filter(|&e| c == e).count();
+            |c: &ArcIntern<ExprNode>| c.refcount() > self.children().filter(|&e| c == e).count();
         if self.children().all(will_survive) {
             return;
         }
         let mut open: Vec<_> = self.children().cloned().collect();
-        *self = Expr::Zero;
+        *self = ExprNode::Zero;
         while let Some(expr) = open.pop() {
             if expr.refcount() == 1 {
                 open.extend(expr.children().cloned());
