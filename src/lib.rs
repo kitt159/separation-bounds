@@ -20,6 +20,12 @@ macro_rules! c {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 struct Expr(ExprHandle);
 
+impl From<ExprNode> for Expr {
+    fn from(node: ExprNode) -> Self {
+        Self(ExprHandle::new(node))
+    }
+}
+
 impl Expr {
     fn from_const(c: i32) -> Self {
         Self(ExprHandle::new(ExprNode::from_const(c)))
