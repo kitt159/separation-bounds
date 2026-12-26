@@ -24,9 +24,9 @@ enum Expr {
     Node(ExprHandle),
 }
 
-impl From<ExprNode> for Expr {
-    fn from(node: ExprNode) -> Self {
-        Self::Node(ExprHandle::new(node))
+impl From<ExprKind> for Expr {
+    fn from(kind: ExprKind) -> Self {
+        Self::Node(ExprHandle::new(ExprNode { kind }))
     }
 }
 
@@ -34,7 +34,7 @@ impl Expr {
     fn from_const(c: i32) -> Self {
         match NonZero::new(c) {
             None => Self::Zero,
-            Some(nz) => ExprNode::NonZero(nz).into(),
+            Some(nz) => ExprKind::NonZero(nz).into(),
         }
     }
 
@@ -60,7 +60,7 @@ impl Add for Expr {
     fn add(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
             (Self::Zero, expr) | (expr, Self::Zero) => expr,
-            (Self::Node(l), Self::Node(r)) => ExprNode::Add(l, r).into(),
+            (Self::Node(l), Self::Node(r)) => ExprKind::Add(l, r).into(),
         }
     }
 }
@@ -79,7 +79,7 @@ impl Mul for Expr {
     fn mul(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
             (Self::Zero, _) | (_, Self::Zero) => Self::Zero,
-            (Self::Node(l), Self::Node(r)) => ExprNode::Mul(l, r).into(),
+            (Self::Node(l), Self::Node(r)) => ExprKind::Mul(l, r).into(),
         }
     }
 }
@@ -92,7 +92,7 @@ impl Div for Expr {
         match (self, rhs) {
             (_, Self::Zero) => panic!("attempt to divide by zero"),
             (Self::Zero, _) => Self::Zero,
-            (Self::Node(l), Self::Node(r)) => ExprNode::Div(l, r).into(),
+            (Self::Node(l), Self::Node(r)) => ExprKind::Div(l, r).into(),
         }
     }
 }
@@ -104,7 +104,7 @@ impl Sqrt for Expr {
         // BUG: self may be less than zero
         match self {
             Self::Zero => Self::Zero,
-            Self::Node(node) => ExprNode::Sqrt(node).into(),
+            Self::Node(node) => ExprKind::Sqrt(node).into(),
         }
     }
 }
@@ -112,7 +112,18 @@ impl Sqrt for Expr {
 type ExprHandle = ArcIntern<ExprNode>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum ExprNode {
+struct ExprNode {
+    kind: ExprKind,
+}
+
+impl ExprNode {
+    fn get_bounds(&self) -> Bounds {
+        self.kind.get_bounds()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ExprKind {
     NonZero(NonZero<i32>),
     Add(ExprHandle, ExprHandle),
     Mul(ExprHandle, ExprHandle),
@@ -120,7 +131,7 @@ enum ExprNode {
     Sqrt(ExprHandle),
 }
 
-impl ExprNode {
+impl ExprKind {
     fn get_bounds(&self) -> Bounds {
         // FIXME: long expressions will overflow the stack
         match self {
@@ -131,14 +142,12 @@ impl ExprNode {
             Self::Sqrt(expr) => expr.get_bounds().sqrt(),
         }
     }
-}
 
-impl ExprNode {
     fn children(&self) -> impl Iterator<Item = &ExprHandle> {
         let (l, r) = match self {
-            ExprNode::NonZero(_) => (None, None),
-            ExprNode::Sqrt(e) => (Some(e), None),
-            ExprNode::Add(l, r) | ExprNode::Mul(l, r) | ExprNode::Div(l, r) => (Some(l), Some(r)),
+            Self::NonZero(_) => (None, None),
+            Self::Sqrt(e) => (Some(e), None),
+            Self::Add(l, r) | Self::Mul(l, r) | Self::Div(l, r) => (Some(l), Some(r)),
         };
         l.into_iter().chain(r)
     }
@@ -147,15 +156,15 @@ impl ExprNode {
 impl Drop for ExprNode {
     fn drop(&mut self) {
         let will_survive =
-            |c: &ExprHandle| c.refcount() > self.children().filter(|&e| c == e).count();
-        if self.children().all(will_survive) {
+            |c: &ExprHandle| c.refcount() > self.kind.children().filter(|&e| c == e).count();
+        if self.kind.children().all(will_survive) {
             return;
         }
-        let mut open: Vec<_> = self.children().cloned().collect();
-        *self = ExprNode::NonZero(NonZero::<i32>::MIN);
+        let mut open: Vec<_> = self.kind.children().cloned().collect();
+        self.kind = ExprKind::NonZero(NonZero::<i32>::MIN);
         while let Some(expr) = open.pop() {
             if expr.refcount() == 1 {
-                open.extend(expr.children().cloned());
+                open.extend(expr.kind.children().cloned());
             }
         }
     }
