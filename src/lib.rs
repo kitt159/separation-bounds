@@ -28,7 +28,7 @@ impl From<ExprNode> for Expr {
 
 impl Expr {
     fn from_const(c: i32) -> Self {
-        Self(ExprHandle::new(ExprNode::from_const(c)))
+        ExprNode::from_const(c).into()
     }
 
     fn bit_bound(&self) -> u32 {
@@ -40,7 +40,7 @@ impl Neg for Expr {
     type Output = Self;
 
     fn neg(self) -> Self::Output {
-        Self(ExprHandle::new(ExprNode::neg((*self.0).clone())))
+        self
     }
 }
 
@@ -48,10 +48,11 @@ impl Add for Expr {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self::Output {
-        Self(ExprHandle::new(ExprNode::add(
-            (*self.0).clone(),
-            (*rhs.0).clone(),
-        )))
+        match (&*self.0, &*rhs.0) {
+            (ExprNode::Zero, _) => rhs,
+            (_, ExprNode::Zero) => self,
+            _ => ExprNode::Add(self.0, rhs.0).into(),
+        }
     }
 }
 
@@ -59,10 +60,7 @@ impl Sub for Expr {
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        Self(ExprHandle::new(ExprNode::sub(
-            (*self.0).clone(),
-            (*rhs.0).clone(),
-        )))
+        self.add(rhs)
     }
 }
 
@@ -70,10 +68,10 @@ impl Mul for Expr {
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self::Output {
-        Self(ExprHandle::new(ExprNode::mul(
-            (*self.0).clone(),
-            (*rhs.0).clone(),
-        )))
+        match (&*self.0, &*rhs.0) {
+            (ExprNode::Zero, _) | (_, ExprNode::Zero) => ExprNode::Zero.into(),
+            _ => ExprNode::Mul(self.0, rhs.0).into(),
+        }
     }
 }
 
@@ -81,10 +79,12 @@ impl Div for Expr {
     type Output = Self;
 
     fn div(self, rhs: Self) -> Self::Output {
-        Self(ExprHandle::new(ExprNode::div(
-            (*self.0).clone(),
-            (*rhs.0).clone(),
-        )))
+        // BUG: rhs may be zero even for bounded variant
+        match (&*self.0, &*rhs.0) {
+            (_, ExprNode::Zero) => panic!("attempt to divide by zero"),
+            (ExprNode::Zero, _) => ExprNode::Zero.into(),
+            _ => ExprNode::Div(self.0, rhs.0).into(),
+        }
     }
 }
 
@@ -92,7 +92,11 @@ impl Sqrt for Expr {
     type Output = Self;
 
     fn sqrt(self) -> Self {
-        Self(ExprHandle::new(ExprNode::sqrt((*self.0).clone())))
+        // BUG: self may be less than zero
+        match &*self.0 {
+            ExprNode::Zero => ExprNode::Zero.into(),
+            _ => ExprNode::Sqrt(self.0).into(),
+        }
     }
 }
 
@@ -133,69 +137,6 @@ impl ExprNode {
             Self::Mul(left, right) => left.get_bounds() * right.get_bounds(),
             Self::Div(left, right) => left.get_bounds() / right.get_bounds(),
             Self::Sqrt(expr) => expr.get_bounds().sqrt(),
-        }
-    }
-}
-
-impl Neg for ExprNode {
-    type Output = Self;
-
-    fn neg(self) -> Self::Output {
-        self
-    }
-}
-
-impl Add for ExprNode {
-    type Output = Self;
-
-    fn add(self, rhs: Self) -> Self::Output {
-        match (self, rhs) {
-            (Self::Zero, expr) | (expr, Self::Zero) => expr,
-            (l, r) => Self::Add(ExprHandle::new(l), ExprHandle::new(r)),
-        }
-    }
-}
-
-impl Sub for ExprNode {
-    type Output = Self;
-
-    fn sub(self, rhs: Self) -> Self::Output {
-        self.add(rhs)
-    }
-}
-
-impl Mul for ExprNode {
-    type Output = Self;
-
-    fn mul(self, rhs: Self) -> Self::Output {
-        match (self, rhs) {
-            (Self::Zero, _) | (_, Self::Zero) => Self::Zero,
-            (l, r) => Self::Mul(ExprHandle::new(l), ExprHandle::new(r)),
-        }
-    }
-}
-
-impl Div for ExprNode {
-    type Output = Self;
-
-    fn div(self, rhs: Self) -> Self::Output {
-        // BUG: rhs may be zero even for bounded variant
-        match (self, rhs) {
-            (_, Self::Zero) => panic!("attempt to divide by zero"),
-            (Self::Zero, _) => Self::Zero,
-            (l, r) => Self::Div(ExprHandle::new(l), ExprHandle::new(r)),
-        }
-    }
-}
-
-impl Sqrt for ExprNode {
-    type Output = Self;
-
-    fn sqrt(self) -> Self {
-        // BUG: self may be less than zero
-        match self {
-            Self::Zero => Self::Zero,
-            expr => Self::Sqrt(ExprHandle::new(expr)),
         }
     }
 }
