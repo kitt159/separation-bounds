@@ -35,6 +35,7 @@ enum ExprKind {
     NonZero(NonZero<i32>),
     Neg(ExprHandle),
     Add(ExprHandle, ExprHandle),
+    Sub(ExprHandle, ExprHandle),
     Mul(ExprHandle, ExprHandle),
     Div(ExprHandle, ExprHandle),
     Sqrt(ExprHandle),
@@ -47,6 +48,7 @@ impl ExprNode {
             ExprKind::NonZero(nz) => Bounds::from_nonzero(*nz),
             ExprKind::Neg(expr) => expr.get_bounds(),
             ExprKind::Add(left, right) => left.get_bounds() + right.get_bounds(),
+            ExprKind::Sub(left, right) => left.get_bounds() + right.get_bounds(),
             ExprKind::Mul(left, right) => left.get_bounds() * right.get_bounds(),
             ExprKind::Div(left, right) => left.get_bounds() / right.get_bounds(),
             ExprKind::Sqrt(expr) => expr.get_bounds().sqrt(),
@@ -56,8 +58,11 @@ impl ExprNode {
     fn children(&self) -> impl Iterator<Item = &ExprHandle> {
         let (l, r) = match &self.kind {
             ExprKind::NonZero(_) => (None, None),
-            ExprKind::Add(l, r) | ExprKind::Mul(l, r) | ExprKind::Div(l, r) => (Some(l), Some(r)),
             ExprKind::Neg(e) | ExprKind::Sqrt(e) => (Some(e), None),
+            ExprKind::Add(l, r)
+            | ExprKind::Sub(l, r)
+            | ExprKind::Mul(l, r)
+            | ExprKind::Div(l, r) => (Some(l), Some(r)),
         };
         l.into_iter().chain(r)
     }
@@ -128,7 +133,11 @@ impl Sub for Expr {
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        self.add(rhs)
+        match (self, rhs) {
+            (Self::Zero, Self::Node(node)) => ExprKind::Neg(node).into(),
+            (expr, Self::Zero) => expr,
+            (Self::Node(l), Self::Node(r)) => ExprKind::Sub(l, r).into(),
+        }
     }
 }
 
@@ -387,6 +396,19 @@ mod tests {
         let expr_a = c!(1);
         let expr_b = -c!(1);
         assert_ne!(expr_a, expr_b);
+    }
+
+    #[test]
+    fn subtraction_is_represented_correctly() {
+        let expr_a = c!(1) + c!(1);
+        let expr_b = c!(1) - c!(1);
+        assert_ne!(expr_a, expr_b);
+        let expr_a = c!(0) - c!(1);
+        let expr_b = -c!(1);
+        assert_eq!(expr_a, expr_b);
+        let expr_a = c!(0) - c!(0);
+        let expr_b = c!(0);
+        assert_eq!(expr_a, expr_b);
     }
 
     fn run_with_small_stack<F: FnOnce(usize) + Send + 'static>(f: F) {
