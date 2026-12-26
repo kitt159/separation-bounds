@@ -18,21 +18,31 @@ macro_rules! c {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-struct Expr(ExprHandle);
+enum Expr {
+    #[default]
+    Zero,
+    Node(ExprHandle),
+}
 
 impl From<ExprNode> for Expr {
     fn from(node: ExprNode) -> Self {
-        Self(ExprHandle::new(node))
+        Self::Node(ExprHandle::new(node))
     }
 }
 
 impl Expr {
     fn from_const(c: i32) -> Self {
-        ExprNode::from_const(c).into()
+        match NonZero::new(c) {
+            None => Self::Zero,
+            Some(nz) => ExprNode::NonZero(nz).into(),
+        }
     }
 
     fn bit_bound(&self) -> u32 {
-        self.0.bit_bound()
+        match self {
+            Self::Zero => 0,
+            Self::Node(node) => node.get_bounds().bit_bound(),
+        }
     }
 }
 
@@ -48,10 +58,9 @@ impl Add for Expr {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self::Output {
-        match (&*self.0, &*rhs.0) {
-            (ExprNode::Zero, _) => rhs,
-            (_, ExprNode::Zero) => self,
-            _ => ExprNode::Add(self.0, rhs.0).into(),
+        match (self, rhs) {
+            (Self::Zero, expr) | (expr, Self::Zero) => expr,
+            (Self::Node(l), Self::Node(r)) => ExprNode::Add(l, r).into(),
         }
     }
 }
@@ -68,9 +77,9 @@ impl Mul for Expr {
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self::Output {
-        match (&*self.0, &*rhs.0) {
-            (ExprNode::Zero, _) | (_, ExprNode::Zero) => ExprNode::Zero.into(),
-            _ => ExprNode::Mul(self.0, rhs.0).into(),
+        match (self, rhs) {
+            (Self::Zero, _) | (_, Self::Zero) => Self::Zero,
+            (Self::Node(l), Self::Node(r)) => ExprNode::Mul(l, r).into(),
         }
     }
 }
@@ -79,11 +88,11 @@ impl Div for Expr {
     type Output = Self;
 
     fn div(self, rhs: Self) -> Self::Output {
-        // BUG: rhs may be zero even for bounded variant
-        match (&*self.0, &*rhs.0) {
-            (_, ExprNode::Zero) => panic!("attempt to divide by zero"),
-            (ExprNode::Zero, _) => ExprNode::Zero.into(),
-            _ => ExprNode::Div(self.0, rhs.0).into(),
+        // BUG: rhs may be zero even for Node variant
+        match (self, rhs) {
+            (_, Self::Zero) => panic!("attempt to divide by zero"),
+            (Self::Zero, _) => Self::Zero,
+            (Self::Node(l), Self::Node(r)) => ExprNode::Div(l, r).into(),
         }
     }
 }
@@ -93,19 +102,17 @@ impl Sqrt for Expr {
 
     fn sqrt(self) -> Self {
         // BUG: self may be less than zero
-        match &*self.0 {
-            ExprNode::Zero => ExprNode::Zero.into(),
-            _ => ExprNode::Sqrt(self.0).into(),
+        match self {
+            Self::Zero => Self::Zero,
+            Self::Node(node) => ExprNode::Sqrt(node).into(),
         }
     }
 }
 
 type ExprHandle = ArcIntern<ExprNode>;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ExprNode {
-    #[default]
-    Zero,
     NonZero(NonZero<i32>),
     Add(ExprHandle, ExprHandle),
     Mul(ExprHandle, ExprHandle),
@@ -114,24 +121,9 @@ enum ExprNode {
 }
 
 impl ExprNode {
-    fn from_const(c: i32) -> Self {
-        match NonZero::new(c) {
-            None => Self::Zero,
-            Some(nz) => Self::NonZero(nz),
-        }
-    }
-
-    fn bit_bound(&self) -> u32 {
-        match self {
-            Self::Zero => 0,
-            other => other.get_bounds().bit_bound(),
-        }
-    }
-
     fn get_bounds(&self) -> Bounds {
         // FIXME: long expressions will overflow the stack
         match self {
-            Self::Zero => panic!("bounds are not defined for 0"),
             Self::NonZero(nz) => Bounds::from_nonzero(*nz),
             Self::Add(left, right) => left.get_bounds() + right.get_bounds(),
             Self::Mul(left, right) => left.get_bounds() * right.get_bounds(),
@@ -144,7 +136,7 @@ impl ExprNode {
 impl ExprNode {
     fn children(&self) -> impl Iterator<Item = &ExprHandle> {
         let (l, r) = match self {
-            ExprNode::Zero | ExprNode::NonZero(_) => (None, None),
+            ExprNode::NonZero(_) => (None, None),
             ExprNode::Sqrt(e) => (Some(e), None),
             ExprNode::Add(l, r) | ExprNode::Mul(l, r) | ExprNode::Div(l, r) => (Some(l), Some(r)),
         };
@@ -160,7 +152,7 @@ impl Drop for ExprNode {
             return;
         }
         let mut open: Vec<_> = self.children().cloned().collect();
-        *self = ExprNode::Zero;
+        *self = ExprNode::NonZero(NonZero::<i32>::MIN);
         while let Some(expr) = open.pop() {
             if expr.refcount() == 1 {
                 open.extend(expr.children().cloned());
