@@ -33,6 +33,7 @@ struct ExprNode {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ExprKind {
     NonZero(NonZero<i32>),
+    Neg(ExprHandle),
     Add(ExprHandle, ExprHandle),
     Mul(ExprHandle, ExprHandle),
     Div(ExprHandle, ExprHandle),
@@ -44,6 +45,7 @@ impl ExprNode {
         // FIXME: long expressions will overflow the stack
         match &self.kind {
             ExprKind::NonZero(nz) => Bounds::from_nonzero(*nz),
+            ExprKind::Neg(expr) => expr.get_bounds(),
             ExprKind::Add(left, right) => left.get_bounds() + right.get_bounds(),
             ExprKind::Mul(left, right) => left.get_bounds() * right.get_bounds(),
             ExprKind::Div(left, right) => left.get_bounds() / right.get_bounds(),
@@ -54,8 +56,8 @@ impl ExprNode {
     fn children(&self) -> impl Iterator<Item = &ExprHandle> {
         let (l, r) = match &self.kind {
             ExprKind::NonZero(_) => (None, None),
-            ExprKind::Sqrt(e) => (Some(e), None),
             ExprKind::Add(l, r) | ExprKind::Mul(l, r) | ExprKind::Div(l, r) => (Some(l), Some(r)),
+            ExprKind::Neg(e) | ExprKind::Sqrt(e) => (Some(e), None),
         };
         l.into_iter().chain(r)
     }
@@ -104,7 +106,10 @@ impl Neg for Expr {
     type Output = Self;
 
     fn neg(self) -> Self::Output {
-        self
+        match self {
+            Self::Zero => Self::Zero,
+            Self::Node(node) => ExprKind::Neg(node).into(),
+        }
     }
 }
 
@@ -375,6 +380,13 @@ mod tests {
     fn neg_expr() {
         let expr = -(c!(1) / c!(2)).sqrt();
         assert_eq!(expr.bit_bound(), 1);
+    }
+
+    #[test]
+    fn negation_is_represented_correctly() {
+        let expr_a = c!(1);
+        let expr_b = -c!(1);
+        assert_ne!(expr_a, expr_b);
     }
 
     fn run_with_small_stack<F: FnOnce(usize) + Send + 'static>(f: F) {
