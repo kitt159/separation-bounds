@@ -39,46 +39,40 @@ enum ExprKind {
     Sqrt(ExprHandle),
 }
 
-impl ExprKind {
+impl ExprNode {
     fn get_bounds(&self) -> Bounds {
         // FIXME: long expressions will overflow the stack
-        match self {
-            Self::NonZero(nz) => Bounds::from_nonzero(*nz),
-            Self::Add(left, right) => left.get_bounds() + right.get_bounds(),
-            Self::Mul(left, right) => left.get_bounds() * right.get_bounds(),
-            Self::Div(left, right) => left.get_bounds() / right.get_bounds(),
-            Self::Sqrt(expr) => expr.get_bounds().sqrt(),
+        match &self.kind {
+            ExprKind::NonZero(nz) => Bounds::from_nonzero(*nz),
+            ExprKind::Add(left, right) => left.get_bounds() + right.get_bounds(),
+            ExprKind::Mul(left, right) => left.get_bounds() * right.get_bounds(),
+            ExprKind::Div(left, right) => left.get_bounds() / right.get_bounds(),
+            ExprKind::Sqrt(expr) => expr.get_bounds().sqrt(),
         }
     }
 
     fn children(&self) -> impl Iterator<Item = &ExprHandle> {
-        let (l, r) = match self {
-            Self::NonZero(_) => (None, None),
-            Self::Sqrt(e) => (Some(e), None),
-            Self::Add(l, r) | Self::Mul(l, r) | Self::Div(l, r) => (Some(l), Some(r)),
+        let (l, r) = match &self.kind {
+            ExprKind::NonZero(_) => (None, None),
+            ExprKind::Sqrt(e) => (Some(e), None),
+            ExprKind::Add(l, r) | ExprKind::Mul(l, r) | ExprKind::Div(l, r) => (Some(l), Some(r)),
         };
         l.into_iter().chain(r)
-    }
-}
-
-impl ExprNode {
-    fn get_bounds(&self) -> Bounds {
-        self.kind.get_bounds()
     }
 }
 
 impl Drop for ExprNode {
     fn drop(&mut self) {
         let will_survive =
-            |c: &ExprHandle| c.refcount() > self.kind.children().filter(|&e| c == e).count();
-        if self.kind.children().all(will_survive) {
+            |c: &ExprHandle| c.refcount() > self.children().filter(|&e| c == e).count();
+        if self.children().all(will_survive) {
             return;
         }
-        let mut open: Vec<_> = self.kind.children().cloned().collect();
+        let mut open: Vec<_> = self.children().cloned().collect();
         self.kind = ExprKind::NonZero(NonZero::<i32>::MIN);
         while let Some(expr) = open.pop() {
             if expr.refcount() == 1 {
-                open.extend(expr.kind.children().cloned());
+                open.extend(expr.children().cloned());
             }
         }
     }
