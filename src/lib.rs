@@ -24,6 +24,67 @@ enum Expr {
     Node(ExprHandle),
 }
 
+type ExprHandle = ArcIntern<ExprNode>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct ExprNode {
+    kind: ExprKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ExprKind {
+    NonZero(NonZero<i32>),
+    Add(ExprHandle, ExprHandle),
+    Mul(ExprHandle, ExprHandle),
+    Div(ExprHandle, ExprHandle),
+    Sqrt(ExprHandle),
+}
+
+impl ExprKind {
+    fn get_bounds(&self) -> Bounds {
+        // FIXME: long expressions will overflow the stack
+        match self {
+            Self::NonZero(nz) => Bounds::from_nonzero(*nz),
+            Self::Add(left, right) => left.get_bounds() + right.get_bounds(),
+            Self::Mul(left, right) => left.get_bounds() * right.get_bounds(),
+            Self::Div(left, right) => left.get_bounds() / right.get_bounds(),
+            Self::Sqrt(expr) => expr.get_bounds().sqrt(),
+        }
+    }
+
+    fn children(&self) -> impl Iterator<Item = &ExprHandle> {
+        let (l, r) = match self {
+            Self::NonZero(_) => (None, None),
+            Self::Sqrt(e) => (Some(e), None),
+            Self::Add(l, r) | Self::Mul(l, r) | Self::Div(l, r) => (Some(l), Some(r)),
+        };
+        l.into_iter().chain(r)
+    }
+}
+
+impl ExprNode {
+    fn get_bounds(&self) -> Bounds {
+        self.kind.get_bounds()
+    }
+}
+
+impl Drop for ExprNode {
+    fn drop(&mut self) {
+        let will_survive =
+            |c: &ExprHandle| c.refcount() > self.kind.children().filter(|&e| c == e).count();
+        if self.kind.children().all(will_survive) {
+            return;
+        }
+        let mut open: Vec<_> = self.kind.children().cloned().collect();
+        self.kind = ExprKind::NonZero(NonZero::<i32>::MIN);
+        while let Some(expr) = open.pop() {
+            if expr.refcount() == 1 {
+                open.extend(expr.kind.children().cloned());
+            }
+        }
+    }
+}
+
 impl From<ExprKind> for Expr {
     fn from(kind: ExprKind) -> Self {
         Self::Node(ExprHandle::new(ExprNode { kind }))
@@ -105,67 +166,6 @@ impl Sqrt for Expr {
         match self {
             Self::Zero => Self::Zero,
             Self::Node(node) => ExprKind::Sqrt(node).into(),
-        }
-    }
-}
-
-type ExprHandle = ArcIntern<ExprNode>;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct ExprNode {
-    kind: ExprKind,
-}
-
-impl ExprNode {
-    fn get_bounds(&self) -> Bounds {
-        self.kind.get_bounds()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum ExprKind {
-    NonZero(NonZero<i32>),
-    Add(ExprHandle, ExprHandle),
-    Mul(ExprHandle, ExprHandle),
-    Div(ExprHandle, ExprHandle),
-    Sqrt(ExprHandle),
-}
-
-impl ExprKind {
-    fn get_bounds(&self) -> Bounds {
-        // FIXME: long expressions will overflow the stack
-        match self {
-            Self::NonZero(nz) => Bounds::from_nonzero(*nz),
-            Self::Add(left, right) => left.get_bounds() + right.get_bounds(),
-            Self::Mul(left, right) => left.get_bounds() * right.get_bounds(),
-            Self::Div(left, right) => left.get_bounds() / right.get_bounds(),
-            Self::Sqrt(expr) => expr.get_bounds().sqrt(),
-        }
-    }
-
-    fn children(&self) -> impl Iterator<Item = &ExprHandle> {
-        let (l, r) = match self {
-            Self::NonZero(_) => (None, None),
-            Self::Sqrt(e) => (Some(e), None),
-            Self::Add(l, r) | Self::Mul(l, r) | Self::Div(l, r) => (Some(l), Some(r)),
-        };
-        l.into_iter().chain(r)
-    }
-}
-
-impl Drop for ExprNode {
-    fn drop(&mut self) {
-        let will_survive =
-            |c: &ExprHandle| c.refcount() > self.kind.children().filter(|&e| c == e).count();
-        if self.kind.children().all(will_survive) {
-            return;
-        }
-        let mut open: Vec<_> = self.kind.children().cloned().collect();
-        self.kind = ExprKind::NonZero(NonZero::<i32>::MIN);
-        while let Some(expr) = open.pop() {
-            if expr.refcount() == 1 {
-                open.extend(expr.kind.children().cloned());
-            }
         }
     }
 }
