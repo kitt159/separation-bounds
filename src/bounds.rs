@@ -12,9 +12,9 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    pub fn from_nonzero(c: NonZero<i32>) -> Self {
+    pub fn from_nonzero(c: NonZero<u32>) -> Self {
         Self {
-            u: (c.unsigned_abs().get() as f64).log2(),
+            u: (c.get() as f64).log2(),
             l: 0.0,
             d: 1,
         }

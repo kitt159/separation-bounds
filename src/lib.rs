@@ -32,7 +32,7 @@ struct ExprNode {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ExprKind {
-    NonZero(NonZero<i32>),
+    NonZero(NonZero<u32>),
     Neg(ExprHandle),
     Add(ExprHandle, ExprHandle),
     Sub(ExprHandle, ExprHandle),
@@ -76,7 +76,7 @@ impl Drop for ExprNode {
             return;
         }
         let mut open: Vec<_> = self.children().cloned().collect();
-        self.kind = ExprKind::NonZero(NonZero::<i32>::MIN);
+        self.kind = ExprKind::NonZero(NonZero::<u32>::MIN);
         while let Some(expr) = open.pop() {
             if expr.refcount() == 1 {
                 open.extend(expr.children().cloned());
@@ -92,7 +92,7 @@ impl From<ExprKind> for Expr {
 }
 
 impl Expr {
-    fn from_const(c: i32) -> Self {
+    fn from_const(c: u32) -> Self {
         match NonZero::new(c) {
             None => Self::Zero,
             Some(nz) => ExprKind::NonZero(nz).into(),
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn neg_one_div_two() {
-        let expr = c!(-1) / c!(2);
+        let expr = -c!(1) / c!(2);
         assert_eq!(expr.bit_bound(), 1);
     }
 
@@ -212,9 +212,9 @@ mod tests {
     }
 
     #[test]
-    fn one_div_int_min() {
-        let expr = c!(1) / c!(i32::MIN);
-        assert_eq!(expr.bit_bound(), 31);
+    fn one_div_int_max() {
+        let expr = c!(1) / c!(u32::MAX);
+        assert_eq!(expr.bit_bound(), 32);
     }
 
     #[test]
