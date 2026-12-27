@@ -445,4 +445,31 @@ mod tests {
             drop((0..stack_size).fold(c!(1), |acc, _| acc.clone() + acc));
         });
     }
+
+    #[test]
+    fn iterative_bit_bound() {
+        run_with_small_stack(|stack_size| {
+            let expr = (0..stack_size)
+                .map(|_| c!(1))
+                .fold(c!(0), |acc, expr| acc + expr);
+            // TODO rewrite bit_bound
+            // add OnceLock<Bounds> to ExprNode and iterate over unique nodes in tree (as dag) and compute all bounds and D (also remove d from Bounds)
+            // WARN bacon does not work correctly when test crashes
+            expr.bit_bound();
+        });
+    }
+
+    // #[test]
+    // fn TODO() {
+    //     let expr = c!(4).sqrt() + c!(4).sqrt();
+    //     assert_eq!(expr.bit_bound(), 2);
+    // }
+
+    // TODO dokoncit BFMSS sdilenim podstromu - potrebuju aby to fakt bylo BFMSS, jinak to je chybny bound
+
+    // TODO vyresit numericke problemy - intervalova aritmetika
+
+    // TODO integracni testy (vcetne numericky tezkych pripadu) + pub + dokumentace
+
+    // TODO fixnout bugy u div a sqrt - nebo spis zapsat do dokumentace jako limitaci
 }
