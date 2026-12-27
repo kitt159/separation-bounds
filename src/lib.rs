@@ -32,7 +32,7 @@ struct ExprNode {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ExprKind {
-    NonZero(NonZero<u32>),
+    Natural(NonZero<u32>),
     Neg(ExprHandle),
     Add(ExprHandle, ExprHandle),
     Sub(ExprHandle, ExprHandle),
@@ -45,7 +45,7 @@ impl ExprNode {
     fn get_bounds(&self) -> Bounds {
         // FIXME: long expressions will overflow the stack
         match &self.kind {
-            ExprKind::NonZero(nz) => Bounds::from_nonzero(*nz),
+            ExprKind::Natural(nz) => Bounds::from_nonzero(*nz),
             ExprKind::Neg(expr) => expr.get_bounds(),
             ExprKind::Add(left, right) => left.get_bounds() + right.get_bounds(),
             ExprKind::Sub(left, right) => left.get_bounds() + right.get_bounds(),
@@ -57,7 +57,7 @@ impl ExprNode {
 
     fn children(&self) -> impl Iterator<Item = &ExprHandle> {
         let (l, r) = match &self.kind {
-            ExprKind::NonZero(_) => (None, None),
+            ExprKind::Natural(_) => (None, None),
             ExprKind::Neg(e) | ExprKind::Sqrt(e) => (Some(e), None),
             ExprKind::Add(l, r)
             | ExprKind::Sub(l, r)
@@ -76,7 +76,7 @@ impl Drop for ExprNode {
             return;
         }
         let mut open: Vec<_> = self.children().cloned().collect();
-        self.kind = ExprKind::NonZero(NonZero::<u32>::MIN);
+        self.kind = ExprKind::Natural(NonZero::<u32>::MIN);
         while let Some(expr) = open.pop() {
             if expr.refcount() == 1 {
                 open.extend(expr.children().cloned());
@@ -95,7 +95,7 @@ impl Expr {
     fn from_const(c: u32) -> Self {
         match NonZero::new(c) {
             None => Self::Zero,
-            Some(nz) => ExprKind::NonZero(nz).into(),
+            Some(nz) => ExprKind::Natural(nz).into(),
         }
     }
 
