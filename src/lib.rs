@@ -46,9 +46,9 @@ impl ExprNode {
         // FIXME: long expressions will overflow the stack
         match &self.kind {
             ExprKind::Natural(nz) => Bounds::from_nonzero(*nz),
-            ExprKind::Neg(expr) => expr.get_bounds(),
+            ExprKind::Neg(expr) => -expr.get_bounds(),
             ExprKind::Add(left, right) => left.get_bounds() + right.get_bounds(),
-            ExprKind::Sub(left, right) => left.get_bounds() + right.get_bounds(),
+            ExprKind::Sub(left, right) => left.get_bounds() - right.get_bounds(),
             ExprKind::Mul(left, right) => left.get_bounds() * right.get_bounds(),
             ExprKind::Div(left, right) => left.get_bounds() / right.get_bounds(),
             ExprKind::Sqrt(expr) => expr.get_bounds().sqrt(),

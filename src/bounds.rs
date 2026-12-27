@@ -1,7 +1,7 @@
 use crate::sqrt::Sqrt;
 use std::{
     num::NonZero,
-    ops::{Add, Div, Mul},
+    ops::{Add, Div, Mul, Neg, Sub},
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -25,6 +25,14 @@ impl Bounds {
     }
 }
 
+impl Neg for Bounds {
+    type Output = Self;
+
+    fn neg(self) -> Self::Output {
+        self
+    }
+}
+
 impl Add for Bounds {
     type Output = Self;
 
@@ -36,6 +44,14 @@ impl Add for Bounds {
             l: self.l + rhs.l,
             d: self.d * rhs.d,
         }
+    }
+}
+
+impl Sub for Bounds {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        self.add(rhs)
     }
 }
 
